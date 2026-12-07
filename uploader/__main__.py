@@ -38,6 +38,7 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name, help=f"노션 없이 직접 {'승인' if name == 'approve' else '반려'}")
         p.add_argument("id", help="게시물 id (앞부분만 써도 됨)")
     sub.add_parser("cleanup", help="보존 기한 지난 미디어 삭제")
+    sub.add_parser("backup", help="상태 DB 사본을 윈도우 PC로 (비밀값 제외)")
     sub.add_parser("refresh-token", help="인스타 장기 토큰 갱신")
     sub.add_parser("notion-dashboard", help="노션 게시물 DB에 주제·보기를 만들고 콘텐츠 기획 DB를 붙인다")
     sub.add_parser("plan", help="노션 콘텐츠 기획 처리: 새 요청 다듬기 + 때가 된 정기 초안 생성")
@@ -108,6 +109,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{post.id} → {post.status}")
     elif args.cmd == "cleanup":
         pl.cleanup()
+    elif args.cmd == "backup":
+        from . import backup
+        try:
+            print(backup.run(pl))
+        except Exception as e:  # noqa: BLE001
+            pl.record_failure("backup", e)  # 노션 홈에 '⚠️ 생성 실패 … 백업'으로
+            raise
     elif args.cmd == "refresh-token":
         pl.refresh_token()
     elif args.cmd == "notion-dashboard":

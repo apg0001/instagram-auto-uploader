@@ -264,6 +264,7 @@ python -m uploader engagement             # 좋아요·댓글 수 → 노션, �
 python -m uploader list
 python -m uploader approve <id>  # 노션 없이 (reject도 있음)
 python -m uploader cleanup
+python -m uploader backup                 # 상태 DB 사본 → 윈도우 PC C:/Users/USER/backups/ig-uploader (비밀값 제외, 14일 보관)
 python -m uploader refresh-token
 ```
 
@@ -283,6 +284,7 @@ python -m uploader refresh-token
 | 1분마다 | `sync` |
 | 매일 21:15 | `engagement` (켜 둔 경우, docs/make.md 5번) |
 | 매일 04:30 | `cleanup` |
+| 매일 04:45 | `backup` (실패하면 노션 홈에 ⚠️) |
 | 월 05:00 | `refresh-token` |
 
 그 밖의 정기 게시물(기술 브리핑·논문 픽·깃허브 Top 5·랩워즈·Agent Office 등)은 모두 노션 콘텐츠 기획 표에서 돌립니다.
@@ -306,6 +308,7 @@ uploader/
   typecast.py              🗣 타입캐스트 내레이션 (캐시, 실패 시 edge-tts)
   timetable.py             🕒 노션 주간 타임테이블 (증시 크론 + 기획 표 + 단발 예약 → 시각×요일 표)
   workspace.py             🏠 노션 홈 요약·하위 페이지·보관함·아이디어 수신함 정리
+  backup.py                💾 상태 DB 매일 백업 (윈도우 PC)
   shots.py                 🖥 '실제 화면' 카드 (공개 웹페이지 캡처)
   photos.py                📷 표지 배경 사진 (Pixabay)
   newswatch.py             🚨 AI 속보 감시
