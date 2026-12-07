@@ -28,5 +28,6 @@ APP=/home/gichan/instagram-auto-uploader
 20 7-22 * * *  cd $APP && nice -n 19 .venv/bin/python -m uploader news >> data/cron.log 2>&1
 15 21 * * *    cd $APP && .venv/bin/python -m uploader engagement >> data/cron.log 2>&1
 30 4 * * *     cd $APP && .venv/bin/python -m uploader cleanup >> data/cron.log 2>&1
+45 4 * * *     cd $APP && .venv/bin/python -m uploader backup >> data/cron.log 2>&1
 # 매주 월요일 인스타 장기 토큰 갱신 (연동 전에는 아무것도 안 함)
 0 5 * * 1      cd $APP && .venv/bin/python -m uploader refresh-token >> data/cron.log 2>&1
