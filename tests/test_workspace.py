@@ -104,3 +104,12 @@ def test_week_rows_shows_card_reels():
                 **{"릴스": "목 18:00"})]
     got = [(f"{t:%a %H:%M}", w) for t, w, _ in workspace.week_rows(now, [], plan)]
     assert ("Thu 12:00", "주 2회 신규 기술 브리핑") in got and ("Thu 18:00", "주 2회 신규 기술 브리핑 릴스") in got
+
+
+def test_summary_shows_typecast_usage():
+    from uploader import typecast
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=ZoneInfo("Asia/Seoul"))
+    text = workspace.summary_text(now, [], [], [], voice=(7243, 15000))
+    assert "🎙 타입캐스트 7,243 / 15,000 크레딧 사용 (48%)" in text
+    assert typecast.usage_line(12500, 15000).startswith("⚠️")
+    assert "타입캐스트" not in workspace.summary_text(now, [], [], [])

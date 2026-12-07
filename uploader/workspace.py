@@ -12,7 +12,9 @@ organize() 는 여러 번 실행해도 안전하다 (만든 페이지 id는 kv `
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
+import time
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -380,7 +382,7 @@ def recent_failures(raw: str | None, now: datetime, hours: int = 24) -> list[str
 
 
 def summary_text(now: datetime, posts: list[dict], plan_rows: list[dict], ideas: list[dict],
-                 failures: list[str] | None = None) -> str:
+                 failures: list[str] | None = None, voice: tuple[int, int] | None = None) -> str:
     """홈 콜아웃 글. posts: 게시물 DB 행(보관 안 된 것)."""
     today = now.date()
     days = "월화수목금토일"
@@ -415,6 +417,9 @@ def summary_text(now: datetime, posts: list[dict], plan_rows: list[dict], ideas:
     if new_ideas:
         todo.append(f"💡 정리 중인 아이디어 {new_ideas}개")
     lines.append("할 일: " + (" · ".join(todo) if todo else "없음 👍"))
+    if voice:
+        from .typecast import usage_line
+        lines.append(usage_line(*voice))
     for f in failures or []:
         lines.append(f"⚠️ 생성 실패 {f}")
     return "\n".join(lines)
@@ -494,6 +499,23 @@ def week_table(rows: list[tuple[datetime, str, str]]) -> dict:
             "table": {"table_width": 4, "has_column_header": True, "has_row_header": False, "children": [head, *body]}}
 
 
+def voice_usage(pl: Pipeline, max_age: int = 1800) -> tuple[int, int] | None:
+    """타입캐스트 사용량 (30분 캐시 — 홈은 5분마다 갱신되므로)."""
+    from . import typecast
+
+    try:
+        cached = json.loads(pl.db.kv_get("typecast_usage") or "null")
+    except ValueError:
+        cached = None
+    if cached and time.time() - cached[2] < max_age:
+        return int(cached[0]), int(cached[1])
+    got = typecast.usage()
+    if got:
+        pl.db.kv_set("typecast_usage", json.dumps([*got, time.time()]))
+        return got
+    return (int(cached[0]), int(cached[1])) if cached else None
+
+
 def refresh_home(pl: Pipeline, plan_rows: list[dict] | None = None, force: bool = False) -> bool:
     n, block = pl.notion, pl.db.kv_get("notion_home_summary_block")
     if not n or not block:
@@ -504,7 +526,8 @@ def refresh_home(pl: Pipeline, plan_rows: list[dict] | None = None, force: bool 
         plan_rows = n.query(pl.db.kv_get("notion_plan_db_id"))
     ideas_db = pl.db.kv_get("notion_ideas_db_id")
     ideas = n.query(ideas_db) if ideas_db else []
-    text = summary_text(now, posts, plan_rows, ideas, recent_failures(pl.db.kv_get("generate_failures"), now))
+    text = summary_text(now, posts, plan_rows, ideas, recent_failures(pl.db.kv_get("generate_failures"), now),
+                        voice_usage(pl))
     week = week_rows(now, posts, plan_rows)
     digest = hashlib.sha1((text + repr([(f"{t:%m%d%H%M}", w, s) for t, w, s in week])).encode()).hexdigest()
     if not force and pl.db.kv_get("home_digest") == digest:
