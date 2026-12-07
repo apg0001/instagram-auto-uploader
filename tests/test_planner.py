@@ -113,3 +113,28 @@ def test_run_due_finishes_after_count_and_starts_follow_up():
     by_id = dict(pl.notion.sets)
     assert by_id["증시 용어"]["상태"]["select"]["name"] == "완료"
     assert by_id["AI 용어"]["상태"]["select"]["name"] == "사용"
+
+
+def test_run_due_nothing_new_is_skip_not_error():
+    from uploader import custom
+
+    class SkipPL(FakePL):
+        def generate_topic(self, brief, **kw):
+            raise custom.NothingNew("기간 안에 새 발표 없음")
+
+    pl = SkipPL()
+    page = _page("개념", 주기="매주", 요일="월", **{"게시 시각": "12:00", "다음 게시": "2026-11-30T12:00:00+09:00"})
+    assert planner.run_due(pl, page, datetime(2026, 11, 30, 7, 5, tzinfo=KST))
+    notes = [p["오류"]["rich_text"][0]["text"]["content"] for _, p in pl.notion.sets if "오류" in p]
+    assert notes and "건너뜀" in notes[0] and "실패" not in notes[0]
+    done = [p for _, p in pl.notion.sets if "만든 횟수" in p][0]
+    assert done["만든 횟수"]["number"] == 0 and done["다음 게시"]["date"]["start"].startswith("2026-12-07")
+
+
+def test_research_skip_answer(monkeypatch):
+    import pytest
+
+    from uploader import custom
+    monkeypatch.setattr(custom, "call_claude", lambda *a, **k: "SKIP: 게시 전 24시간 안에 새 발표 없음")
+    with pytest.raises(custom.NothingNew, match="새 발표 없음"):
+        custom.research("브리핑", {"command": ["claude"]})

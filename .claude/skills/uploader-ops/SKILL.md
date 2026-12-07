@@ -9,12 +9,12 @@ description: 이 인스타그램 자동 업로더를 운영·확장할 때의 �
 
 ## 1. 파이 부하 규칙 (가장 먼저)
 - 무거운 작업(`uploader generate`, pytest, Playwright, ffmpeg)은 `nice -n 19`로, **한 번에 하나만**.
-- 시작 전에 다른 무거운 작업이 끝날 때까지 기다린다. 기다리는 명령은 **따로** 실행한다
-  (같은 명령줄에 `pytest` 같은 단어가 있으면 pgrep이 자기 자신을 잡아 영원히 기다림):
+- 시작 전에 다른 무거운 작업이 끝날 때까지 기다린다. **실행 파일 이름(명령줄 맨 앞)으로만** 찾는다:
   ```bash
-  until ! pgrep -f "[m]s-playwright|[o]pt/google/chrome|[f]fmpeg|[p]ytest|[v]itest run|[v]ite build|[d]ocker build" >/dev/null; do sleep 15; done
+  until ! pgrep -f '^(\S*/)?(ffmpeg|pytest|chrome|headless_shell|chromium|node \S*vit(est|e)|docker build|python3?(\.[0-9]+)? -m pytest)( |$)' >/dev/null; do sleep 15; done
   ```
-- `[c]hrome` 단독 패턴 금지 (VS Code의 Claude 프로세스 인자 `--no-chrome`에 걸림).
+- 패턴을 명령줄 아무 곳에서 찾으면 안 된다: 같은 파이의 Agent Office Claude 프로세스는 시스템 프롬프트 인자에
+  'pytest'·'vite build' 등이 들어 있어 영원히 기다리게 된다(VS Code Claude의 `--no-chrome`도 마찬가지).
 
 ## 2. 게시물 만들기
 ```bash
