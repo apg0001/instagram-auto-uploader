@@ -113,3 +113,11 @@ def test_summary_shows_typecast_usage():
     assert "🎙 타입캐스트 7,243 / 15,000 크레딧 사용 (48%)" in text
     assert typecast.usage_line(12500, 15000).startswith("⚠️")
     assert "타입캐스트" not in workspace.summary_text(now, [], [], [])
+
+
+def test_make_usage_line_and_cycle():
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=ZoneInfo("Asia/Seoul"))
+    assert workspace.cycle_start(now, 1) == datetime(2026, 12, 1, tzinfo=ZoneInfo("Asia/Seoul"))
+    assert workspace.cycle_start(now, 15) == datetime(2026, 11, 15, tzinfo=ZoneInfo("Asia/Seoul"))
+    text = workspace.summary_text(now, [], [], [], make=(860, 1000))
+    assert "⚠️ Make 약 860 / 1,000 작업" in text

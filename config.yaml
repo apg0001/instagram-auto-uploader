@@ -17,6 +17,10 @@ instagram:
   # make  = Make 웹훅 (.env MAKE_WEBHOOK_URL, 설정법: docs/make.md)
   mode: make
   make_timeout: 300
+  # 노션 홈 'Make 작업 수' 추정: 이번 주기 게시 수 × 게시당 작업 수 (Make 무료 플랜 월 1,000, 가입일 기준 초기화)
+  make_ops_per_post: 4
+  make_monthly_ops: 1000
+  make_reset_day: 1
   api_version: v24.0
 
 # 사람 승인 없이 바로 게시할 소스 (접두어). market = market:premarket/close/weekly/monthly 전부, "*" = 모든 소스.
