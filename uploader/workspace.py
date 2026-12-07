@@ -361,7 +361,7 @@ def short_title(title: str, n: int = 48) -> str:
 
 SOURCE_KO = {"market:premarket": "장 전 브리핑", "market:close": "장 마감 시황", "market:weekly": "주간 증시 리포트",
              "market:monthly": "월간 증시 리포트", "github-trending": "깃허브 Top 5", "whatif": "만약에 릴스",
-             "news": "AI 속보 감시"}
+             "news": "AI 속보 감시", "backup": "상태 DB 백업"}
 
 
 def recent_failures(raw: str | None, now: datetime, hours: int = 24) -> list[str]:
@@ -382,7 +382,8 @@ def recent_failures(raw: str | None, now: datetime, hours: int = 24) -> list[str
 
 
 def summary_text(now: datetime, posts: list[dict], plan_rows: list[dict], ideas: list[dict],
-                 failures: list[str] | None = None, voice: tuple[int, int] | None = None) -> str:
+                 failures: list[str] | None = None, voice: tuple[int, int] | None = None,
+                 make: tuple[int, int] | None = None) -> str:
     """홈 콜아웃 글. posts: 게시물 DB 행(보관 안 된 것)."""
     today = now.date()
     days = "월화수목금토일"
@@ -420,6 +421,10 @@ def summary_text(now: datetime, posts: list[dict], plan_rows: list[dict], ideas:
     if voice:
         from .typecast import usage_line
         lines.append(usage_line(*voice))
+    if make:
+        used, total = make
+        mark = "⚠️" if used >= total * 0.8 else "🔧"
+        lines.append(f"{mark} Make 약 {used:,} / {total:,} 작업 (게시 수로 추정, {used / total * 100:.0f}%)")
     for f in failures or []:
         lines.append(f"⚠️ 생성 실패 {f}")
     return "\n".join(lines)
@@ -516,6 +521,26 @@ def voice_usage(pl: Pipeline, max_age: int = 1800) -> tuple[int, int] | None:
     return (int(cached[0]), int(cached[1])) if cached else None
 
 
+def cycle_start(now: datetime, reset_day: int) -> datetime:
+    """Make 월 주기 시작 (매달 reset_day 일 0시)."""
+    day = max(1, min(int(reset_day), 28))
+    start = now.replace(day=day, hour=0, minute=0, second=0, microsecond=0)
+    if start > now:
+        start = (start.replace(day=1) - timedelta(days=1)).replace(day=day)
+    return start
+
+
+def make_usage(pl: Pipeline, now: datetime) -> tuple[int, int] | None:
+    """(이번 주기 추정 작업 수, 월 한도). make 모드가 아니면 None."""
+    ig = pl.cfg.raw.get("instagram") or {}
+    if ig.get("mode") != "make":
+        return None
+    since = cycle_start(now, ig.get("make_reset_day", 1)).timestamp()
+    n = sum(1 for p in pl.db.by_status("게시됨", "실패")
+            if max(p.scheduled_at or 0, p.decided_at or p.created_at or 0) >= since)
+    return n * int(ig.get("make_ops_per_post", 4)), int(ig.get("make_monthly_ops", 1000))
+
+
 def refresh_home(pl: Pipeline, plan_rows: list[dict] | None = None, force: bool = False) -> bool:
     n, block = pl.notion, pl.db.kv_get("notion_home_summary_block")
     if not n or not block:
@@ -527,7 +552,7 @@ def refresh_home(pl: Pipeline, plan_rows: list[dict] | None = None, force: bool 
     ideas_db = pl.db.kv_get("notion_ideas_db_id")
     ideas = n.query(ideas_db) if ideas_db else []
     text = summary_text(now, posts, plan_rows, ideas, recent_failures(pl.db.kv_get("generate_failures"), now),
-                        voice_usage(pl))
+                        voice_usage(pl), make_usage(pl, now))
     week = week_rows(now, posts, plan_rows)
     digest = hashlib.sha1((text + repr([(f"{t:%m%d%H%M}", w, s) for t, w, s in week])).encode()).hexdigest()
     if not force and pl.db.kv_get("home_digest") == digest:

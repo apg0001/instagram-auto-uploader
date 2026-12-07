@@ -89,10 +89,17 @@ def _fontface() -> str:
                      for w, n in weights.items())
 
 
+class NothingNew(Exception):
+    """원고 Claude가 'SKIP: 이유'로 답함 — 이번 회차에 다룰 새 내용이 없다 (오류 아님)."""
+
+
 def research(topic: str, cfg: dict[str, Any], n_min: int = 4, n_max: int = 8) -> dict[str, Any]:
     run = {**cfg, "command": list(cfg["command"]) + ["--allowedTools", "WebSearch", "WebFetch"],
            "timeout_seconds": max(int(cfg.get("timeout_seconds", 300)), 900)}
-    data = parse_json(call_claude(CONTENT_PROMPT.format(topic=topic, n_min=n_min, n_max=n_max), run))
+    out = call_claude(CONTENT_PROMPT.format(topic=topic, n_min=n_min, n_max=n_max), run)
+    if out.lstrip().upper().startswith("SKIP"):
+        raise NothingNew(out.strip().split(":", 1)[-1].strip()[:300])
+    data = parse_json(out)
     if not data.get("slides") or not data.get("caption"):
         raise CaptionError("원고에 slides 또는 caption이 없음")
     return data

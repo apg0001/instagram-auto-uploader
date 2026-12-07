@@ -19,7 +19,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from . import themes, timetable, workspace
+from . import custom, themes, timetable, workspace
 from .caption import call_claude, parse_json
 from .notion import TOPIC_OPTIONS, prop_text, rich
 
@@ -399,6 +399,9 @@ def run_due(pl: Pipeline, page: dict, now: datetime, rows: list[dict] | None = N
     try:
         generate_for(pl, pr, due if due > now else None)  # 이미 지난 시각이면 예약 없이 (승인 즉시 게시)
         made += 1
+    except custom.NothingNew as e:  # 다룰 새 소식이 없음 → 이번 회차만 건너뛴다 (오류 아님)
+        log.info("기획 건너뜀 %s: %s", name, e)
+        pl.notion.set_props(page["id"], {"오류": {"rich_text": rich(f"{now:%m/%d %H:%M} 건너뜀(새 소식 없음): {e}"[:1900])}})
     except Exception as e:  # noqa: BLE001 — 실패해도 다음 주기는 계속
         log.exception("기획 생성 실패 %s", name)
         pl.notion.set_props(page["id"], {"오류": {"rich_text": rich(f"{now:%m/%d %H:%M} 생성 실패: {e}"[:1900])}})
