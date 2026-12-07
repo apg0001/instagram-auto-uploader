@@ -18,6 +18,7 @@ from . import tts
 log = logging.getLogger("uploader")
 
 API = "https://api.typecast.ai/v1/text-to-speech"
+SUBSCRIPTION = "https://api.typecast.ai/v1/users/me/subscription"  # 크레딧을 쓰지 않는 조회
 # 코딩 에이전트가 만든 연동임을 알리는 고정 표기 (타입캐스트 문서 권장)
 UA = "typecast-direct/1 requests typecast-integration/1 (source=api-docs; generated_by=claude-code)"
 DEFAULT_VOICE = "tc_692799c46508f6b9468c54c7"  # 다은 (릴스·쇼츠, 20대 여성)
@@ -45,3 +46,23 @@ def synth(text: str, out: Path, cache_dir: Path, voice: str = DEFAULT_VOICE, pre
             log.warning("타입캐스트 오류: %s", e)
     log.warning("타입캐스트 대신 edge-tts 사용: %s", text[:30])
     return tts.synth(text, out, fallback_voice, fallback_rate)
+
+
+def usage() -> tuple[int, int] | None:
+    """(이번 달 쓴 크레딧, 월 한도). 키가 없거나 실패하면 None."""
+    key = os.environ.get("TYPECAST_API_KEY")
+    if not key:
+        return None
+    try:
+        r = requests.get(SUBSCRIPTION, headers={"X-API-KEY": key, "User-Agent": UA}, timeout=20)
+        c = r.json()["credits"] if r.ok else None
+        return (int(c["used_credits"]), int(c["plan_credits"])) if c else None
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        log.warning("타입캐스트 사용량 조회 실패")
+        return None
+
+
+def usage_line(used: int, total: int, warn: float = 0.8) -> str:
+    pct = used / total * 100 if total else 0
+    mark = "⚠️" if total and used >= total * warn else "🎙"
+    return f"{mark} 타입캐스트 {used:,} / {total:,} 크레딧 사용 ({pct:.0f}%)"
