@@ -43,9 +43,25 @@ class Pipeline:
         (work / "out").mkdir(parents=True, exist_ok=True)
         return pid, work
 
+    @staticmethod
+    def _cover_first(video: Path, cover: Path) -> Path:
+        """인스타는 릴스 0초 화면을 썸네일로 쓴다 → 0초가 커버가 아니면 커버를 앞에 붙인다."""
+        try:
+            if compose.starts_with(video, cover):
+                return video
+            out = video.with_name(video.stem + "-cover.mp4")
+            compose.cover_first(video, cover, out)
+            log.info("릴스 0초에 커버를 붙임 %s", video.name)
+            return out
+        except Exception:  # noqa: BLE001 — 썸네일 때문에 게시를 막지는 않는다
+            log.exception("릴스 커버 붙이기 실패 — 원본 그대로")
+            return video
+
     def _finalize(self, pid: str, source: str, kind: str, title: str, text: str, media: list[Path], types: list[str],
                   cover: Path | None = None, meta: dict | None = None, scheduled_at: float | None = None) -> Post:
         """미디어 업로드 → 초안 저장 → 노션 등록."""
+        if kind == "REELS" and cover and len(media) == 1 and types[0] == "video":
+            media = [self._cover_first(media[0], cover)]
         uploads = media + ([cover] if cover else [])
         urls = self.host.upload(pid, uploads)
         post = Post(
