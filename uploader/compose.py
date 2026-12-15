@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -199,6 +200,46 @@ def prepend_cover(reel: Path, cover: Path, out: Path, hold: float = 0.5, skip: f
         # 커버 구간은 무음, 그 뒤로 원본 소리(BGM·내레이션)를 그대로 잇는다
         f"[2:a]atrim=0:{hold:.2f},asetpts=PTS-STARTPTS[s];[1:a]aresample=44100,aformat=channel_layouts=stereo,"
         "asetpts=PTS-STARTPTS[ra];[s][ra]concat=n=2:v=0:a=1[a]",
+        "-map", "[v]", "-map", "[a]",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-profile:v", "high",
+        "-r", "30", "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-movflags", "+faststart",
+        str(out),
+    ])
+    return out
+
+
+def starts_with(video: Path, image: Path, tol: float = 5.0, spots: float = 0.01) -> bool:
+    """영상 0초 화면이 image 와 같은가. 흑백으로 줄여 평균 차이(tol)와 크게 다른 픽셀 비율(spots)로 본다.
+    어두운 배경끼리는 평균 차이가 작으므로(페이드인 중인 화면 ≈ 12) 기준을 빡빡하게 잡는다."""
+    from PIL import ImageChops, ImageStat
+
+    with tempfile.TemporaryDirectory() as tmp:
+        f0 = Path(tmp) / "f0.png"
+        run_ffmpeg(["-i", str(video), "-frames:v", "1", str(f0)])
+        size = (216, 384)
+        a = Image.open(f0).convert("L").resize(size)
+        b = Image.open(image).convert("L")
+        b.thumbnail((1080, 1920))
+        canvas = Image.new("L", (1080, 1920), 0)  # prepend_cover 와 같은 방식(가운데·검은 여백)으로 맞춘다
+        canvas.paste(b, ((1080 - b.width) // 2, (1920 - b.height) // 2))
+        diff = ImageChops.difference(a, canvas.resize(size))
+        hist = diff.histogram()
+        return ImageStat.Stat(diff).mean[0] < tol and sum(hist[40:]) / sum(hist) < spots
+
+
+def cover_first(reel: Path, cover: Path, out: Path, hold: float = 0.6, fade: float = 0.3) -> Path:
+    """0초 = 커버(인스타 썸네일). 커버 정지 화면 hold초 → fade초 크로스페이드로 본편.
+    본편은 처음부터 다 나오고(자르지 않음) 소리는 hold-fade 만큼 뒤로 민다."""
+    lead = hold - fade
+    run_ffmpeg([
+        "-loop", "1", "-t", f"{hold:.2f}", "-i", str(cover),
+        "-i", str(reel),
+        "-filter_complex",
+        "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,"
+        "setsar=1,format=yuv420p,settb=AVTB[c];"
+        "[1:v]fps=30,scale=1080:1920,setsar=1,format=yuv420p,settb=AVTB[r];"
+        f"[c][r]xfade=transition=fade:duration={fade:.2f}:offset={lead:.2f}[v];"
+        f"[1:a]aresample=44100,aformat=channel_layouts=stereo,adelay={int(lead * 1000)}:all=1[a]",
         "-map", "[v]", "-map", "[a]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-profile:v", "high",
         "-r", "30", "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-movflags", "+faststart",
