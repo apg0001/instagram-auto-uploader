@@ -180,12 +180,13 @@ def _load(pl: Pipeline, key: str, default: Any) -> Any:
         return default
 
 
-def slot(pl: Pipeline, now: datetime) -> float | None:
-    """속보 게시 시각. 밤이면 아침 8:30, 아니면 바로(None) — 단 앞뒤 45분 안에 다른 예약이 있으면 그 1시간 뒤."""
+def slot(pl: Pipeline, now: datetime, lead_min: int = 25) -> float | None:
+    """속보 게시 시각. 밤이면 아침 8:30, 아니면 만드는 시간(lead_min) 뒤 바로(None)
+    — 단 앞뒤 45분 안에 다른 예약이 있으면 그 1시간 뒤. 릴스(영상)는 lead_min=180."""
     if now.hour >= 23 or now.hour < 7:
         day = now if now.hour < 7 else now + timedelta(days=1)
         return day.replace(hour=8, minute=30, second=0, microsecond=0).timestamp()
-    ready = now.timestamp() + 25 * 60  # 만드는 데 걸리는 시간
+    ready = now.timestamp() + lead_min * 60  # 만드는 데 걸리는 시간
     taken = sorted(p.scheduled_at for p in pl.db.by_status("초안", "승인") if p.scheduled_at)
     for t in taken:
         if abs(t - ready) < 45 * 60:
@@ -228,9 +229,26 @@ def run(pl: Pipeline, now: datetime | None = None) -> str:
     covered.append({"day": today, "topic": topic, "link": it["link"], "score": score})
     pl.db.kv_set("news_breaking", json.dumps(covered[-40:], ensure_ascii=False))
     log.info("속보 감지 (%d점): %s — %s", score, topic, it["link"])
+    reel = as_reel(pl)
+    at = slot(pl, now, REEL_LEAD_MIN if reel else 25)
     post = pl.generate_topic(BRIEF.format(topic=topic, link=it["link"]), source=SOURCE, topic_theme="tech",
-                             title=SERIES_TITLE, scheduled_at=slot(pl, now))
+                             title=SERIES_TITLE, scheduled_at=at, reel_only=reel)
+    if post is None:  # 영상 릴스는 윈도우 PC가 만든 뒤 plan이 초안으로 올린다
+        return f"속보 영상 릴스 시작: {topic}"
     return f"속보 생성 {post.id}: {topic}"
+
+
+REEL_LEAD_MIN = 180  # 영상 30~60분 + 게시 2시간 전 마감(film.DEADLINE_HOURS)
+
+
+def as_reel(pl: Pipeline) -> bool:
+    """속보는 릴스로 (config news.reel, 기본 켜짐). 타입캐스트 사용량이 80%를 넘었으면 캐러셀로 한도를 아낀다."""
+    if not (getattr(pl.cfg, "raw", {}).get("news") or {}).get("reel", True):
+        return False
+    from . import workspace
+
+    use = workspace.voice_usage(pl)
+    return not (use and use[1] and use[0] >= use[1] * 0.8)
 
 
 def backlog_text(pl: Pipeline, now: float | None = None, days: int = 7) -> str:
