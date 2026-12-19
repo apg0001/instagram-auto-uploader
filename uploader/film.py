@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import compose, tts, typecast
+from . import compose, thumb, tts, typecast
 from .caption import call_claude, parse_json
 from .github_reel import validate_caption
 
@@ -43,10 +43,11 @@ SCRIPT_PROMPT = """너는 한국어 테크 인스타그램 릴스 작가다. 아
 - text: 화면용 표기(영어 이름 그대로). say: 소리 내 읽을 표기 (영어 이름·숫자를 한국어 발음으로, 쉼표로 호흡).
 - 원고에 없는 사실·숫자는 만들지 않는다.
 - 공감·유머 원고(상황 모음)면 상황 한 줄 → 속마음 한 줄의 리듬으로, 대표 상황 5~7개를 골라 짧게 끊는다. 마지막은 댓글 유도 질문.
+{thumb_rule}
 - caption: 릴스 캡션. 첫 줄 검색 키워드가 들어간 훅 → 핵심 3~4줄 → 출처 한 줄 → 공유 한 줄 → 해시태그 딱 5개(검색 키워드는 본문 문장에). 900자 이내, 이모지 3개 이하.
 
 # 출력 (JSON 하나만)
-{{"lines": [{{"text": "...", "say": "..."}}], "caption": "..."}}"""
+{{"lines": [{{"text": "...", "say": "..."}}], "thumb": {{"lines": ["...", "..."], "accent": "..."}}, "caption": "..."}}"""
 
 FILM_PROMPT = """/lemo-opuscar:lemo-opuscar 를 써서 세로 릴스 영상 한 편을 만들어라. 사람에게 묻지 말고 아래 답으로 진행한다 (비대화형).
 
@@ -114,9 +115,9 @@ def remote(path: str) -> str:
 
 def write_script(content: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
     body = {k: content.get(k) for k in ("title", "slides", "sources")}
-    prompt = SCRIPT_PROMPT.format(content=json.dumps(body, ensure_ascii=False)[:12000])
+    prompt = SCRIPT_PROMPT.format(content=json.dumps(body, ensure_ascii=False)[:12000], thumb_rule=thumb.THUMB_RULE)
     last: list[str] = []
-    for _ in range(2):
+    for attempt in range(2):
         data = parse_json(call_claude(prompt, cfg))
         lines = [{"text": str(x.get("text", "")).strip(), "say": str(x.get("say") or x.get("text", "")).strip()}
                  for x in data.get("lines") or [] if isinstance(x, dict)]
@@ -124,8 +125,10 @@ def write_script(content: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]
         last = validate_caption(str(data.get("caption", "")))
         if not 5 <= len(lines) <= 10:
             last.append(f"lines가 {len(lines)}줄 (7~9줄)")
-        if not last:
-            return {"lines": lines, "caption": str(data["caption"])}
+        tp = thumb.problems(data.get("thumb"))  # 썸네일 글만 문제면 마지막엔 그냥 통과 (포스터를 씀)
+        if not last and (not tp or attempt == 1):
+            return {"lines": lines, "caption": str(data["caption"]), "thumb": None if tp else thumb.clean(data["thumb"])}
+        last += tp
         prompt += "\n\n# 직전 결과의 문제 (고쳐서 다시)\n- " + "\n- ".join(last)
     raise ValueError("영상 대본 검증 실패: " + ", ".join(last))
 
@@ -192,7 +195,7 @@ def start(pl: Any, content: dict[str, Any], cards: list[Path], source: str, titl
     scp([str(film / "lines.json")], remote(f"{name}/film/"))
     scp([str(p) for p in sorted((film / "voice").glob("*.wav"))], remote(f"{name}/film/voice/"))
     job = {"name": name, "local": str(local), "source": source, "title": title, "theme": theme, "reel_at": reel_at,
-           "caption": script["caption"], "cards": [str(c) for c in cards], "voice": sums, "state": "queued",
+           "caption": script["caption"], "thumb": script.get("thumb"), "cards": [str(c) for c in cards], "voice": sums, "state": "queued",
            "created": time.time()}
     if not busy():
         launch(job)
@@ -271,6 +274,11 @@ def finish(pl: Any, job: dict[str, Any]) -> Any:
         cover.write_bytes(poster.read_bytes())
     else:
         compose.video_cover(video, min(9.5, tts.duration(video) / 3), cover)
+    if job.get("thumb"):  # 0초 썸네일은 큰 글씨로 직접 (포스터는 흐린 배경으로)
+        try:
+            thumb.render(job["thumb"], cover, bg=cover, label=job.get("title"))
+        except Exception:  # noqa: BLE001
+            log.exception("썸네일 그리기 실패 — 포스터 그대로")
     content = json.loads((Path(job["local"]) / "content.json").read_text(encoding="utf-8"))
     caption = job["caption"]
     if content.get("photo_credit"):
