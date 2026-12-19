@@ -40,6 +40,14 @@ def test_write_script_retries_until_valid(monkeypatch):
     monkeypatch.setattr(film, "call_claude", lambda prompt, cfg: next(replies))
     out = film.write_script({"title": "t", "slides": []}, {})
     assert len(out["lines"]) == 8 and out["lines"][0]["say"] == "줄 0"
+    assert out["thumb"] is None  # 썸네일 글이 없어도 마지막 시도면 통과
+
+
+def test_write_script_keeps_thumb(monkeypatch):
+    reply = {"lines": [{"text": f"줄 {i}"} for i in range(8)], "caption": "훅\n#a #b #c #d #e",
+             "thumb": {"lines": ["참고문헌 12개", "전부 가짜였다"], "accent": "가짜"}}
+    monkeypatch.setattr(film, "call_claude", lambda prompt, cfg: json.dumps(reply))
+    assert film.write_script({"title": "t", "slides": []}, {})["thumb"]["accent"] == "가짜"
 
 
 def test_film_prompt_mentions_premade_voice_and_sources():

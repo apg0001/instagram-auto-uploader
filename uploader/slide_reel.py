@@ -13,7 +13,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw
 
-from . import themes
+from . import themes, thumb
 from .caption import call_claude, parse_json
 from .compose import band, font, text_block
 from .github_reel import ANIM, H, Scene, W, _ease, assemble, validate_caption, voice
@@ -33,10 +33,11 @@ SCRIPT_PROMPT = """너는 한국어 테크 인스타그램 릴스 내레이터�
 - 숫자·영어 이름은 소리 내 읽기 쉽게 (예: "GPT 6.2", "3배"). 원고에 없는 사실·숫자는 만들지 않는다.
 - 표지 say: 스크롤을 멈추게 하는 한마디 (질문이나 놀라운 사실).
 - outro_say: 마무리 한 문장. 이 내용이 필요할 구체적인 사람에게 보내라는 말 (예: "과제 마감 앞둔 친구한테 보내 주세요").
+{thumb_rule}
 - caption: 릴스 캡션. 첫 줄 검색 키워드가 들어간 훅 → 핵심 3~4줄 → 출처 한 줄 → 공유 한 줄 → 해시태그 딱 5개(검색 키워드는 본문 문장에). 900자 이내, 이모지 3개 이하.
 
 # 출력 (JSON 하나만)
-{{"say": ["1번 카드 내레이션", "2번 ..."], "outro_say": "...", "caption": "..."}}"""
+{{"say": ["1번 카드 내레이션", "2번 ..."], "outro_say": "...", "thumb": {{"lines": ["...", "..."], "accent": "..."}}, "caption": "..."}}"""
 
 
 @dataclass
@@ -60,16 +61,19 @@ def card_lines(content: dict[str, Any], n_cards: int) -> list[str]:
 def write_script(content: dict[str, Any], n_cards: int, cfg: dict[str, Any]) -> dict[str, Any]:
     cards = "\n".join(f"{i}. {c}" for i, c in enumerate(card_lines(content, n_cards), 1))
     body = {k: content.get(k) for k in ("title", "slides", "sources")}
-    prompt = SCRIPT_PROMPT.format(content=json.dumps(body, ensure_ascii=False)[:12000], cards=cards)
+    prompt = SCRIPT_PROMPT.format(content=json.dumps(body, ensure_ascii=False)[:12000], cards=cards,
+                                  thumb_rule=thumb.THUMB_RULE)
     last: list[str] = []
-    for _ in range(2):
+    for attempt in range(2):
         data = parse_json(call_claude(prompt, cfg))
         say = [str(x).strip() for x in data.get("say") or []]
         last = validate_caption(str(data.get("caption", "")))
         if len(say) < n_cards:
             last.append(f"say가 {len(say)}개 (카드 {n_cards}장)")
-        if not last:
-            return {**data, "say": say[:n_cards]}
+        tp = thumb.problems(data.get("thumb"))  # 썸네일 글만 문제면 마지막엔 그냥 통과 (카드 표지를 씀)
+        if not last and (not tp or attempt == 1):
+            return {**data, "say": say[:n_cards], "thumb": None if tp else thumb.clean(data["thumb"])}
+        last += tp
         prompt += "\n\n# 직전 결과의 문제 (고쳐서 다시)\n- " + "\n- ".join(last)
     raise ValueError("릴스 대본 검증 실패: " + ", ".join(last))
 
@@ -109,4 +113,6 @@ def build(content: dict[str, Any], cards: list[Path], out_dir: Path, cfg: dict[s
     reel = assemble(scenes, out_dir / "reel.mp4", work, seed)
     cover = out_dir / "cover.jpg"
     Image.open(scenes[0].frames[-1]).save(cover, "JPEG", quality=92)
+    if script.get("thumb"):
+        thumb.render(script["thumb"], cover, bg=cover, label=label.split(" · ")[0])
     return Result(reel, cover, str(script["caption"]).strip())
