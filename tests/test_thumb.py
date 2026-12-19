@@ -1,6 +1,7 @@
+import pytest
 from PIL import Image
 
-from uploader import thumb
+from uploader import compose, thumb
 
 
 def test_clean_and_problems():
@@ -11,6 +12,7 @@ def test_clean_and_problems():
     assert thumb.problems({"lines": ["이건 정말 너무너무 긴 썸네일 한 줄"]})
 
 
+@pytest.mark.skipif(not (compose.FONT_DIR / "NotoSansCJK-Bold.ttc").exists(), reason="CJK 글꼴 없음 (CI)")
 def test_render_big_text(tmp_path):
     bg = tmp_path / "bg.jpg"
     Image.new("RGB", (1080, 1920), (40, 40, 80)).save(bg)
