@@ -24,7 +24,7 @@ from typing import Any
 
 import requests
 
-from . import bgm, compose, tts, typecast
+from . import bgm, compose, thumb, tts, typecast
 from .caption import call_claude, parse_json
 
 log = logging.getLogger("uploader")
@@ -165,12 +165,15 @@ WRITE_PROMPT = """너는 인스타그램 '만약에' 3D 릴스 작가다. 보는
 - head는 화면 큰 글자(12자 안팎, 줄바꿈 \\n 가능), big은 강조 숫자(자리 표시), sub는 작은 설명, tag는 big 위 꼬리표(예: "가정").
 - say는 내레이션 한두 문장(장면당 25자 안팎). 대사는 자연스러운 구어체.
 - daily_won 은 흔히 드는 값으로 정하고 daily_note 에 근거를 짧게 (화면에 '가정'으로 표시됨).
+- thumb: 릴스 썸네일 큰 글자 2줄(줄마다 9자 안팎). 습관과 결과가 썸네일 안에 다 보이게 — 숫자는 자리 표시로.
+  좋은 예: {{"lines": ["매일 커피 한 잔", "{{value}} 됐다"], "accent": "{{value}}"}} / 나쁜 예: 질문만 던지는 ["편의점 또 갔지?"]
 - 캡션: 첫 줄 훅, 핵심 2~3줄, 댓글 유도 한 줄. 숫자는 자리 표시로. 해시태그 딱 5개(검색 키워드는 본문 문장에).
 
 # 출력 (JSON 하나만)
 {{"title": "관리용 제목", "topic": "고른 후보", "ticker": "NVDA", "start": "2015-01", "daily_won": 4500,
   "daily_note": "근거", "unit": "잔", "item": "cup",
   "scenes": [{{"visual": "spin", "item": "cup", "head": "...", "big": null, "sub": null, "tag": null, "say": "..."}}],
+  "thumb": {{"lines": ["...", "..."], "accent": "..."}},
   "caption": "...", "hashtags": ["#..."]}}"""
 
 
@@ -305,6 +308,17 @@ def build(spec: dict[str, Any], work: Path, today: str | None = None, voice: str
         def __missing__(self, k: str) -> str:
             return ""
 
+    t = thumb.clean(spec.get("thumb"))
+    if not t:  # 없으면 첫 장면 훅
+        hook = str((spec.get("scenes") or [{}])[0].get("head") or "").replace("\\n", "\n")
+        t = {"lines": hook.split("\n"), "accent": None} if hook.strip() else None
+    if t:  # 0초 썸네일 = 큰 글씨 (자리 표시는 계산값으로)
+        t = {"lines": [x.format_map(Safe(p)) for x in t["lines"]],
+             "accent": t["accent"].format_map(Safe(p)) if t["accent"] else None}
+        try:
+            thumb.render(t, cover, bg=cover, label="만약에")
+        except Exception:  # noqa: BLE001
+            log.exception("썸네일 그리기 실패")
     tags = " ".join(str(h) for h in (spec.get("hashtags") or [])[:5])
     caption = (f"{str(spec.get('caption') or '').format_map(Safe(p)).strip()}\n\n"
                f"계산: 하루 {p['daily']}({spec.get('daily_note') or '가정'}) × 30일을 {n.start[:4]}년 {int(n.start[5:])}월부터 "
