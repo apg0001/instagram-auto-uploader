@@ -41,6 +41,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("backup", help="상태 DB 사본을 윈도우 PC로 (비밀값 제외)")
     sub.add_parser("refresh-token", help="인스타 장기 토큰 갱신")
     sub.add_parser("notion-dashboard", help="노션 게시물 DB에 주제·보기를 만들고 콘텐츠 기획 DB를 붙인다")
+    fo = sub.add_parser("followers", help="팔로워 수 적기 (노션 홈 '수익화 목표' 줄)")
+    fo.add_argument("n", type=int)
     sub.add_parser("plan", help="노션 콘텐츠 기획 처리: 새 요청 다듬기 + 때가 된 정기 초안 생성")
     w = sub.add_parser("whatif", help="'만약에' 3D 릴스 (--spec 대본 틀 JSON, 없으면 노션 시리즈 지침으로 Claude가 씀)")
     w.add_argument("--spec", help="대본 틀 JSON 파일")
@@ -121,6 +123,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "notion-dashboard":
         from . import planner
         print("\n".join(planner.setup_dashboard(pl)) or "이미 다 있음")
+    elif args.cmd == "followers":
+        import json
+
+        from .workspace import goal_line
+        day = f"{datetime.now(pl.tz):%m/%d}"
+        pl.db.kv_set("followers", json.dumps([args.n, day]))
+        print(goal_line(args.n, day))
     elif args.cmd == "plan":
         from . import planner
         planner.run(pl)
