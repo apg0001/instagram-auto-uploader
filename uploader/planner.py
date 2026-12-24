@@ -439,6 +439,12 @@ def run(pl: Pipeline) -> None:
                 pl.notion.set_props(page["id"], {"상태": {"select": {"name": ERROR}},
                                                  "오류": {"rich_text": rich(str(e)[:1900])}})
     now = datetime.now(pl.tz)
+    try:  # 공휴일·명절 특집 제안 (며칠 전, 검토 대기로)
+        from . import holiday
+        if holiday.plan(pl, rows, now):
+            rows = pl.notion.query(plan_id)
+    except Exception:  # noqa: BLE001
+        log.exception("특집 제안 실패")
     for page in rows:
         if prop_text(page["properties"], "상태") == ACTIVE and run_due(pl, page, now, rows):
             break

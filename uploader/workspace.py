@@ -383,7 +383,7 @@ def recent_failures(raw: str | None, now: datetime, hours: int = 24) -> list[str
 
 def summary_text(now: datetime, posts: list[dict], plan_rows: list[dict], ideas: list[dict],
                  failures: list[str] | None = None, voice: tuple[int, int] | None = None,
-                 make: tuple[int, int] | None = None) -> str:
+                 make: tuple[int, int] | None = None, followers: tuple[int, str] | None = None) -> str:
     """홈 콜아웃 글. posts: 게시물 DB 행(보관 안 된 것)."""
     today = now.date()
     days = "월화수목금토일"
@@ -425,6 +425,8 @@ def summary_text(now: datetime, posts: list[dict], plan_rows: list[dict], ideas:
         used, total = make
         mark = "⚠️" if used >= total * 0.8 else "🔧"
         lines.append(f"{mark} Make 약 {used:,} / {total:,} 작업 (게시 수로 추정, {used / total * 100:.0f}%)")
+    if followers:
+        lines.append(goal_line(*followers))
     for f in failures or []:
         lines.append(f"⚠️ 생성 실패 {f}")
     return "\n".join(lines)
@@ -541,6 +543,26 @@ def cycle_start(now: datetime, reset_day: int) -> datetime:
     return start
 
 
+GOALS = [(500, "🎁 릴스 선물"), (10_000, "⭐ 구독"), (100_000, "🏁 10만")]  # 수익화 단계
+
+
+def goal_line(n: int, at: str) -> str:
+    """'🎯 🎁 릴스 선물까지 275명 (225 / 500, 12/25 기준)'. at: 센 날짜."""
+    goal, name = next(((g, nm) for g, nm in GOALS if n < g), GOALS[-1])
+    if n >= goal:
+        return f"🎯 팔로워 {n:,}명 — {name} 달성 ({at} 기준)"
+    return f"🎯 {name}까지 {goal - n:,}명 ({n:,} / {goal:,}, {at} 기준)"
+
+
+def followers(pl: Pipeline) -> tuple[int, str] | None:
+    """`uploader followers 225` 로 적어 둔 팔로워 수 (Make 모드라 API로 못 읽음)."""
+    try:
+        d = json.loads(pl.db.kv_get("followers") or "null")
+        return (int(d[0]), str(d[1])) if d else None
+    except (ValueError, TypeError, IndexError):
+        return None
+
+
 def make_usage(pl: Pipeline, now: datetime) -> tuple[int, int] | None:
     """(이번 주기 추정 작업 수, 월 한도). make 모드가 아니면 None."""
     ig = pl.cfg.raw.get("instagram") or {}
@@ -563,7 +585,7 @@ def refresh_home(pl: Pipeline, plan_rows: list[dict] | None = None, force: bool 
     ideas_db = pl.db.kv_get("notion_ideas_db_id")
     ideas = n.query(ideas_db) if ideas_db else []
     text = summary_text(now, posts, plan_rows, ideas, recent_failures(pl.db.kv_get("generate_failures"), now),
-                        voice_usage(pl), make_usage(pl, now))
+                        voice_usage(pl), make_usage(pl, now), followers(pl))
     week = week_rows(now, posts, plan_rows)
     digest = hashlib.sha1((text + repr([(f"{t:%m%d%H%M}", k, w, s) for t, k, w, s in week])).encode()).hexdigest()
     if not force and pl.db.kv_get("home_digest") == digest:

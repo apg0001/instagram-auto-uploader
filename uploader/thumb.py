@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+import math
+import random
 from pathlib import Path
 from typing import Any
 
@@ -98,6 +100,80 @@ def _background(bg: Path | None) -> Image.Image:
     return Image.new("RGB", (W, H), (18, 20, 32))
 
 
+# 특집 장식 — 시리즈 이름에 이 말이 있으면 (예: "설날 특집"). (위 색, 아래 색, 칩 색, 장식)
+SEASONS = {
+    "크리스마스": ((10, 55, 30), (80, 20, 20), (214, 40, 52), "xmas"),
+    "연말": ((40, 20, 70), (10, 10, 30), (255, 196, 64), "confetti"),
+    "새해": ((20, 30, 80), (255, 120, 60), (255, 196, 64), "sunrise"),
+    "설날": ((120, 20, 30), (40, 10, 20), (255, 196, 64), "pouch"),
+    "추석": ((15, 25, 70), (10, 10, 30), (255, 214, 120), "moon"),
+    "한글날": ((240, 232, 214), (200, 180, 150), (40, 40, 40), "confetti"),
+    "어린이날": ((80, 170, 255), (255, 170, 200), (255, 120, 80), "confetti"),
+}
+
+
+def season_of(label: str | None) -> str | None:
+    if label and "특집" in label:
+        return next((k for k in SEASONS if k in label), None)
+    return None
+
+
+def _season(im: Image.Image, name: str) -> Image.Image:
+    """특집 배경: 그라데이션을 얹고 날에 맞는 장식을 그린다 (제목 자리는 비움)."""
+    top_c, bot_c, _, kind = SEASONS[name]
+    tint = Image.new("RGB", (W, H))
+    td = ImageDraw.Draw(tint)
+    for y in range(H):
+        t = y / H
+        td.line([(0, y), (W, y)], fill=tuple(int(a + (b - a) * t) for a, b in zip(top_c, bot_c, strict=True)))
+    im = Image.blend(im, tint, 0.55).convert("RGBA")
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    g = ImageDraw.Draw(layer)
+    rnd = random.Random(name)
+    gold, white, red = (255, 214, 64), (255, 255, 255), (214, 40, 52)
+    if kind == "xmas":
+        pts = [(x, 70 + 55 * math.sin(math.pi * x / W)) for x in range(-20, W + 21, 8)]
+        g.line(pts, fill=(30, 30, 30, 255), width=5)
+        for i, x in enumerate(range(30, W, 90)):
+            y = 96 + 55 * math.sin(math.pi * x / W)
+            c = [red, gold, (60, 200, 110), (90, 160, 255)][i % 4]
+            g.ellipse((x - 30, y - 30, x + 30, y + 30), fill=c + (90,))
+            g.ellipse((x - 15, y - 19, x + 15, y + 19), fill=c + (255,))
+        for cx, sc in ((120, 1.0), (W - 130, 0.85)):
+            for k in range(3):
+                w, top = int((150 - 30 * k) * sc), int(1880 - (150 + 110 * k) * sc)
+                g.polygon([(cx, top), (cx - w, top + int(180 * sc)), (cx + w, top + int(180 * sc))], fill=(24, 120, 64, 255))
+        g.ellipse((-200, 1830, W + 200, 2150), fill=(245, 248, 255, 255))
+    if kind in ("xmas", "pouch", "moon"):  # 눈·별
+        for _ in range(110):
+            x, y, r = rnd.randrange(W), rnd.randrange(H), rnd.choice([3, 4, 5, 7])
+            if not (430 < y < 1380 and r > 5):
+                g.ellipse((x - r, y - r, x + r, y + r), fill=white + (rnd.randrange(110, 220),))
+    if kind == "confetti":
+        cols = [gold, red, (90, 160, 255), (60, 200, 110), (255, 150, 196), white]
+        for _ in range(140):
+            x, y = rnd.randrange(W), rnd.randrange(H)
+            if 430 < y < 1380 and 120 < x < W - 120:
+                continue
+            a, s = rnd.random() * math.pi, rnd.choice([10, 14, 18])
+            dx, dy = math.cos(a) * s, math.sin(a) * s / 2
+            g.polygon([(x - dx, y - dy), (x + dy, y - dx), (x + dx, y + dy), (x - dy, y + dx)],
+                      fill=rnd.choice(cols) + (230,))
+    if kind == "sunrise":
+        for r, al in ((520, 60), (380, 110), (260, 255)):
+            g.ellipse((W / 2 - r, 1900 - r, W / 2 + r, 1900 + r), fill=(255, 170, 70, al))
+    if kind == "moon":
+        g.ellipse((W - 330, 110, W - 90, 350), fill=(255, 236, 170, 255))
+    if kind == "pouch":  # 복주머니 두 개
+        for cx in (150, W - 150):
+            g.ellipse((cx - 95, 1600, cx + 95, 1800), fill=red + (255,))
+            g.polygon([(cx - 55, 1610), (cx + 55, 1610), (cx + 30, 1560), (cx - 30, 1560)], fill=red + (255,))
+            g.rectangle((cx - 60, 1600, cx + 60, 1615), fill=gold + (255,))
+            g.text((cx, 1705), "福", font=font(90), fill=gold + (255,), anchor="mm")
+    im.alpha_composite(layer.filter(ImageFilter.GaussianBlur(0.8)))
+    return im.convert("RGB")
+
+
 HERO = (70, 250, 1010, 880)   # 결과 화면 자리 (위쪽, 그리드 3:4 안)
 
 
@@ -127,6 +203,9 @@ def render(thumb: dict[str, Any], out: Path, bg: Path | None = None, label: str 
         raise ValueError("thumb 없음")
     hero = Path(hero) if hero and Path(hero).exists() else None
     im = _background(hero or bg)
+    season = season_of(label)
+    if season:
+        im = _season(im, season)
     if hero:
         _hero(im, hero)
     d = ImageDraw.Draw(im)
@@ -144,14 +223,15 @@ def render(thumb: dict[str, Any], out: Path, bg: Path | None = None, label: str 
     block = gap * len(t["lines"]) + (40 + qgap * len(quote) if quote else 0)
     center = (HERO[3] + 1680) // 2 + 40 if hero else CENTER_Y
     top = center - block // 2
-    chip = category(label)
+    chip = (label.split(" · ")[0], SEASONS[season][2]) if season else category(label)
     if chip:  # 카테고리 칩
         name, color = chip
         lf = font(46)
         lw = d.textlength(name, font=lf)
         x0, y0 = (W - lw) / 2 - 28, top - 110
-        d.rounded_rectangle((x0, y0, x0 + lw + 56, y0 + 76), radius=38, fill=color)
-        d.text((W / 2, y0 + 38), name, font=lf, fill=SHADOW, anchor="mm")
+        d.rounded_rectangle((x0, y0, x0 + lw + 56, y0 + 76), radius=38, fill=color,
+                            outline=WHITE if season else None, width=3 if season else 0)
+        d.text((W / 2, y0 + 38), name, font=lf, fill=WHITE if season and sum(color) < 500 else SHADOW, anchor="mm")
     acc = t["accent"]
     for i, line in enumerate(t["lines"]):
         y = top + gap * i + gap // 2

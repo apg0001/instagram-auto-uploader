@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from .caption import CaptionError, call_claude, parse_json
+from .caption import EN_RULE, CaptionError, call_claude, parse_json
 from .cards.render import FONTS, SIZE, render
 
 log = logging.getLogger("uploader")
@@ -34,7 +34,7 @@ CONTENT_PROMPT = """너는 한국어 인스타그램 카드뉴스 에디터다. 
    저장할 이유가 있게: 읽고 끝나는 소개보다 바로 따라 쓸 수 있는 것(명령어·프롬프트·설정·단계·비교)을 원고에 넣는다.
 3. 한 장에 한 가지 메시지지만 내용은 꽉 채운다: points 장은 lead 한두 문장 + 항목 3~4개(머리말 + 구체적인 설명:
    숫자·예시·비교·"그래서 뭐가 달라지나"). 빈말·반복 금지. 한 항목 설명 80자 이내.
-4. 캡션: 첫 줄 훅 → 핵심 3~5줄 → 출처 표기 → 공유 한 줄(이 내용이 필요할 구체적인 사람에게 보내라는 말, 예: "PR 리뷰에 지친 팀원에게 보내 주세요") → 해시태그 딱 5개(검색 키워드는 본문 문장에)(관련성 높은 것만). 1500자 이내. 이모지 3개 이하.
+4. 캡션: 첫 줄 훅 → 핵심 3~5줄 → 출처 표기 → 공유 한 줄(이 내용이 필요할 구체적인 사람에게 보내라는 말, 예: "PR 리뷰에 지친 팀원에게 보내 주세요") → 영어 요약({en_rule}) → 해시태그 딱 5개(검색 키워드는 본문 문장에)(관련성 높은 것만). 1500자 이내. 이모지 3개 이하.
 5. 실제 화면(shots, 0~2개): 글로만 설명하기보다 진짜 화면을 보여 주는 게 나은 경우(도구·기능·레포·공식 발표)에만.
    로그인 없이 열리는 https 공개 페이지 중 네가 실제로 열어 본 것만: 공식 문서의 해당 기능 부분, 깃허브 레포, 릴리스 노트,
    공식 블로그 글. 페이지 윗부분이 찍히므로 그 내용이 맨 위에 나오는 주소(가능하면 #앵커)로. 뉴스 기사·남의 사진·SNS 게시물은 안 됨.
@@ -97,7 +97,7 @@ class NothingNew(Exception):
 def research(topic: str, cfg: dict[str, Any], n_min: int = 4, n_max: int = 8) -> dict[str, Any]:
     run = {**cfg, "command": list(cfg["command"]) + ["--allowedTools", "WebSearch", "WebFetch"],
            "timeout_seconds": max(int(cfg.get("timeout_seconds", 300)), 900)}
-    out = call_claude(CONTENT_PROMPT.format(topic=topic, n_min=n_min, n_max=n_max), run)
+    out = call_claude(CONTENT_PROMPT.format(topic=topic, n_min=n_min, n_max=n_max, en_rule=EN_RULE), run)
     if out.lstrip().upper().startswith("SKIP"):
         raise NothingNew(out.strip().split(":", 1)[-1].strip()[:300])
     data = parse_json(out)

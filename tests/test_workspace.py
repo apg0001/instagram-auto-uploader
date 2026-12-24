@@ -132,3 +132,8 @@ def test_week_rows_kind_for_generators():
     got = [(f"{t:%H:%M}", k, w) for t, k, w, _ in workspace.week_rows(now, [], plan) if t.day == 23]
     assert ("10:00", "🖼 캐러셀", "깃허브 인기 레포") in got and ("18:00", "🎬 릴스", "깃허브 인기 레포") in got
     assert ("20:00", "🎬 릴스", "만약에") in got
+
+
+def test_goal_line():
+    assert workspace.goal_line(225, "12/25") == "🎯 🎁 릴스 선물까지 275명 (225 / 500, 12/25 기준)"
+    assert workspace.goal_line(1200, "1/5").startswith("🎯 ⭐ 구독까지 8,800명")
