@@ -437,18 +437,24 @@ def _dt(text: str, tz) -> datetime | None:
     return (dt if dt.tzinfo else dt.replace(tzinfo=tz)).astimezone(tz)
 
 
-def week_rows(now: datetime, posts: list[dict], plan_rows: list[dict]) -> list[tuple[datetime, str, str]]:
-    """오늘~일요일에 올라갈 것: (시각, 무엇, 상태). 만들어진 예약 게시물 + 앞으로 만들 시리즈 회차 + 증시 크론."""
+REEL, CAROUSEL = "🎬 릴스", "🖼 캐러셀"
+KIND_KO = {"REELS": REEL, "CAROUSEL": CAROUSEL, "IMAGE": CAROUSEL, "STORIES": "📱 스토리"}
+GEN_KIND = {"랩워즈 플레이 릴스": REEL, "만약에 3D 릴스": REEL, "Agent Office 소개": "릴스·캐러셀"}  # 생성기가 정하는 형식
+
+
+def week_rows(now: datetime, posts: list[dict], plan_rows: list[dict]) -> list[tuple[datetime, str, str, str]]:
+    """오늘~일요일에 올라갈 것: (시각, 형식, 무엇, 상태). 만들어진 예약 게시물 + 앞으로 만들 시리즈 회차 + 증시 크론."""
     from . import planner, timetable
 
     end = (now + timedelta(days=6 - now.weekday())).replace(hour=23, minute=59, second=59, microsecond=0)
-    out: list[tuple[datetime, str, str]] = []
+    out: list[tuple[datetime, str, str, str]] = []
     taken: set[str] = set()
     for r in posts:
         pr = r["properties"]
         st, at = prop_text(pr, "상태"), _dt(prop_text(pr, "예약"), now.tzinfo)
         if st in ("초안", "승인") and at and now - timedelta(minutes=5) <= at <= end:
-            out.append((at, short_title(prop_text(pr, "제목"), 60), "✅ 준비됨" if st == "승인" else "📝 초안"))
+            out.append((at, KIND_KO.get(prop_text(pr, "형식"), ""), short_title(prop_text(pr, "제목"), 60),
+                        "✅ 준비됨" if st == "승인" else "📝 초안"))
             taken.add(f"{at:%m%d%H%M}")
     for r in plan_rows:
         pr = r["properties"]
@@ -458,16 +464,21 @@ def week_rows(now: datetime, posts: list[dict], plan_rows: list[dict]) -> list[t
         days, time_text = prop_text(pr, "요일").split(","), prop_text(pr, "게시 시각")
         at = _dt(prop_text(pr, "다음 게시"), now.tzinfo) or planner.next_run(cadence, days, time_text, now)
         hops = 0
+        gen, rule = prop_text(pr, "생성기"), prop_text(pr, "릴스").strip()
         while at and at <= end and hops < 14:
-            reel = prop_text(pr, "생성기") == "깃허브 트렌딩 릴스"
-            items = [(at, f"{name} 캐러셀" if reel else name)]
-            if reel:
-                items.append((at + timedelta(hours=8), f"{name} 릴스"))
-            elif (rt := planner.reel_time(prop_text(pr, "릴스"), at)):  # 카드뉴스 + 내레이션 릴스
-                items.append((datetime.fromtimestamp(rt, now.tzinfo), f"{name} 릴스"))
-            for t, label in items:
+            if gen == "깃허브 트렌딩 릴스":  # 캐러셀 + 8시간 뒤 릴스
+                items = [(at, CAROUSEL), (at + timedelta(hours=8), REEL)]
+            elif gen in GEN_KIND:
+                items = [(at, GEN_KIND[gen])]
+            elif rule in planner.REEL_ONLY:  # 카드뉴스를 릴스로만
+                items = [(at, REEL)]
+            else:
+                items = [(at, CAROUSEL)]
+                if (rt := planner.reel_time(rule, at)):  # 같은 카드로 내레이션 릴스도
+                    items.append((datetime.fromtimestamp(rt, now.tzinfo), REEL))
+            for t, kind in items:
                 if t >= now - timedelta(minutes=5) and t <= end and f"{t:%m%d%H%M}" not in taken:
-                    out.append((t, label, "⏳ 만들 예정"))
+                    out.append((t, kind, name, "⏳ 만들 예정"))
             if cadence == "한 번":
                 break
             at = planner.next_run(cadence, days, time_text, at, at)
@@ -478,30 +489,30 @@ def week_rows(now: datetime, posts: list[dict], plan_rows: list[dict]) -> list[t
             h, m = (int(x) for x in hm.split(":"))
             t = day.replace(hour=h, minute=m)
             if DAYS_KO[t.weekday()] in wdays and t >= now - timedelta(minutes=5):
-                out.append((t, f"📈 {name}", "🤖 자동"))
+                out.append((t, CAROUSEL, f"📈 {name}", "🤖 자동"))
         day += timedelta(days=1)
-    return sorted(out, key=lambda x: (x[0], x[1]))
+    return sorted(out, key=lambda x: (x[0], x[2]))
 
 
 DAYS_KO = "월화수목금토일"
 
 
-def week_table(rows: list[tuple[datetime, str, str]]) -> dict:
+def week_table(rows: list[tuple[datetime, str, str, str]]) -> dict:
     def cell(t: str) -> list[dict]:
         return rich(t)
 
-    head = {"type": "table_row", "table_row": {"cells": [cell("날짜"), cell("시각"), cell("무엇"), cell("상태")]}}
+    head = {"type": "table_row", "table_row": {"cells": [cell("날짜"), cell("시각"), cell("형식"), cell("무엇"), cell("상태")]}}
     body = []
     prev = ""
-    for t, what, st in rows:
+    for t, kind, what, st in rows:
         d = f"{t:%m/%d}({DAYS_KO[t.weekday()]})"
         body.append({"type": "table_row", "table_row": {"cells": [cell(d if d != prev else ""), cell(f"{t:%H:%M}"),
-                                                                    cell(what), cell(st)]}})
+                                                                    cell(kind), cell(what), cell(st)]}})
         prev = d
     if not body:
-        body = [{"type": "table_row", "table_row": {"cells": [cell(""), cell(""), cell("이번 주에 남은 게시 없음"), cell("")]}}]
+        body = [{"type": "table_row", "table_row": {"cells": [cell(""), cell(""), cell(""), cell("이번 주에 남은 게시 없음"), cell("")]}}]
     return {"object": "block", "type": "table",
-            "table": {"table_width": 4, "has_column_header": True, "has_row_header": False, "children": [head, *body]}}
+            "table": {"table_width": 5, "has_column_header": True, "has_row_header": False, "children": [head, *body]}}
 
 
 def voice_usage(pl: Pipeline, max_age: int = 1800) -> tuple[int, int] | None:
@@ -554,7 +565,7 @@ def refresh_home(pl: Pipeline, plan_rows: list[dict] | None = None, force: bool 
     text = summary_text(now, posts, plan_rows, ideas, recent_failures(pl.db.kv_get("generate_failures"), now),
                         voice_usage(pl), make_usage(pl, now))
     week = week_rows(now, posts, plan_rows)
-    digest = hashlib.sha1((text + repr([(f"{t:%m%d%H%M}", w, s) for t, w, s in week])).encode()).hexdigest()
+    digest = hashlib.sha1((text + repr([(f"{t:%m%d%H%M}", k, w, s) for t, k, w, s in week])).encode()).hexdigest()
     if not force and pl.db.kv_get("home_digest") == digest:
         return False
     n._req("PATCH", f"/blocks/{block}", json={"callout": {"rich_text": rich(text)}})

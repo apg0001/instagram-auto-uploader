@@ -13,7 +13,7 @@ def rich(text):  # 노션이 돌려주는 모양 (plain_text 포함)
 def row(**props):
     out = {}
     for k, v in props.items():
-        if k in ("상태", "출처", "주기", "생성기"):
+        if k in ("상태", "출처", "주기", "생성기", "형식"):
             out[k] = {"type": "select", "select": {"name": v} if v else None}
         elif k == "요일":
             out[k] = {"type": "multi_select", "multi_select": [{"name": d} for d in v.split(",")]}
@@ -69,23 +69,23 @@ def test_short_title():
 
 def test_week_rows_mix_posts_plan_and_market():
     now = datetime(2026, 11, 20, 10, 0, tzinfo=KST)  # 금
-    posts = [row(제목="[랩워즈 소개] 장비 뽑기", 상태="승인", 예약="2026-11-20T20:00:00+09:00"),
+    posts = [row(제목="[랩워즈 소개] 장비 뽑기", 상태="승인", 예약="2026-11-20T20:00:00+09:00", 형식="REELS"),
              row(제목="[X] 다음 주", 상태="승인", 예약="2026-11-23T12:00:00+09:00")]
     plan = [row(이름="증시 용어 한 장", 상태="사용", 주기="매주", 요일="금", **{"게시 시각": "12:00"},
                 **{"다음 게시": "2026-11-20T12:00:00+09:00"}),
-            row(이름="AI 공감 모먼트", 상태="사용", 주기="매주", 요일="토", **{"게시 시각": "12:00"}),
+            row(이름="AI 공감 모먼트", 상태="사용", 주기="매주", 요일="토", **{"게시 시각": "12:00"}, 릴스="대신"),
             row(이름="쉬는 줄", 상태="일시중지", 주기="매주", 요일="토", **{"게시 시각": "16:00"})]
     rows = workspace.week_rows(now, posts, plan)
-    got = [(f"{t:%a %H:%M}", w, s) for t, w, s in rows]
-    assert ("Fri 12:00", "증시 용어 한 장", "⏳ 만들 예정") in got
-    assert ("Fri 16:00", "📈 장 마감 시황", "🤖 자동") in got
-    assert ("Fri 20:00", "랩워즈 소개 · 장비 뽑기", "✅ 준비됨") in got
-    assert ("Sat 09:00", "📈 주간 증시 리포트", "🤖 자동") in got
-    assert ("Sat 12:00", "AI 공감 모먼트", "⏳ 만들 예정") in got
-    assert not any("다음 주" in w or "쉬는" in w or "07:30" in t for t, w, _ in got)
+    got = [(f"{t:%a %H:%M}", k, w, s) for t, k, w, s in rows]
+    assert ("Fri 12:00", "🖼 캐러셀", "증시 용어 한 장", "⏳ 만들 예정") in got
+    assert ("Fri 16:00", "🖼 캐러셀", "📈 장 마감 시황", "🤖 자동") in got
+    assert ("Fri 20:00", "🎬 릴스", "랩워즈 소개 · 장비 뽑기", "✅ 준비됨") in got
+    assert ("Sat 09:00", "🖼 캐러셀", "📈 주간 증시 리포트", "🤖 자동") in got
+    assert ("Sat 12:00", "🎬 릴스", "AI 공감 모먼트", "⏳ 만들 예정") in got
+    assert not any("다음 주" in w or "쉬는" in w or "07:30" in t for t, _, w, _ in got)
     assert [r[0] for r in rows] == sorted(r[0] for r in rows)
     table = workspace.week_table(rows)
-    assert table["table"]["table_width"] == 4 and len(table["table"]["children"]) == len(rows) + 1
+    assert table["table"]["table_width"] == 5 and len(table["table"]["children"]) == len(rows) + 1
 
 
 def test_recent_failures_shown_in_summary():
@@ -102,8 +102,9 @@ def test_week_rows_shows_card_reels():
     now = datetime(2026, 11, 26, 8, 0, tzinfo=KST)  # 목
     plan = [row(이름="주 2회 신규 기술 브리핑", 상태="사용", 주기="매주", 요일="월,목", **{"게시 시각": "12:00"},
                 **{"릴스": "목 18:00"})]
-    got = [(f"{t:%a %H:%M}", w) for t, w, _ in workspace.week_rows(now, [], plan)]
-    assert ("Thu 12:00", "주 2회 신규 기술 브리핑") in got and ("Thu 18:00", "주 2회 신규 기술 브리핑 릴스") in got
+    got = [(f"{t:%a %H:%M}", k, w) for t, k, w, _ in workspace.week_rows(now, [], plan)]
+    assert ("Thu 12:00", "🖼 캐러셀", "주 2회 신규 기술 브리핑") in got
+    assert ("Thu 18:00", "🎬 릴스", "주 2회 신규 기술 브리핑") in got
 
 
 def test_summary_shows_typecast_usage():
@@ -121,3 +122,13 @@ def test_make_usage_line_and_cycle():
     assert workspace.cycle_start(now, 15) == datetime(2026, 11, 15, tzinfo=ZoneInfo("Asia/Seoul"))
     text = workspace.summary_text(now, [], [], [], make=(860, 1000))
     assert "⚠️ Make 약 860 / 1,000 작업" in text
+
+
+def test_week_rows_kind_for_generators():
+    now = datetime(2026, 11, 23, 8, 0, tzinfo=KST)  # 월
+    plan = [row(이름="깃허브 인기 레포", 상태="사용", 주기="매주", 요일="월", 생성기="깃허브 트렌딩 릴스",
+                **{"게시 시각": "10:00"}),
+            row(이름="만약에", 상태="사용", 주기="매주", 요일="월", 생성기="만약에 3D 릴스", **{"게시 시각": "20:00"})]
+    got = [(f"{t:%H:%M}", k, w) for t, k, w, _ in workspace.week_rows(now, [], plan) if t.day == 23]
+    assert ("10:00", "🖼 캐러셀", "깃허브 인기 레포") in got and ("18:00", "🎬 릴스", "깃허브 인기 레포") in got
+    assert ("20:00", "🎬 릴스", "만약에") in got
