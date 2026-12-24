@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from . import compose, thumb, tts, typecast
-from .caption import call_claude, parse_json
+from .caption import EN_RULE, call_claude, parse_json
 from .github_reel import validate_caption
 
 log = logging.getLogger("uploader")
@@ -44,7 +44,8 @@ SCRIPT_PROMPT = """너는 한국어 테크 인스타그램 릴스 작가다. 아
 - 원고에 없는 사실·숫자는 만들지 않는다.
 - 공감·유머 원고(상황 모음)면 상황 한 줄 → 속마음 한 줄의 리듬으로, 대표 상황 5~7개를 골라 짧게 끊는다. 마지막은 댓글 유도 질문.
 {thumb_rule}
-- caption: 릴스 캡션. 첫 줄 검색 키워드가 들어간 훅 → 핵심 3~4줄 → 출처 한 줄 → 공유 한 줄 → 해시태그 딱 5개(검색 키워드는 본문 문장에). 900자 이내, 이모지 3개 이하.
+- caption: 릴스 캡션. 첫 줄 검색 키워드가 들어간 훅 → 핵심 3~4줄 → 출처 한 줄 → 공유 한 줄 → (영어 요약) → 해시태그 딱 5개(검색 키워드는 본문 문장에). 1100자 이내, 이모지 3개 이하.
+  영어 요약: {en_rule}
 
 # 출력 (JSON 하나만)
 {{"lines": [{{"text": "...", "say": "..."}}], "thumb": {{"lines": ["...", "..."], "accent": "..."}}, "caption": "..."}}"""
@@ -115,7 +116,7 @@ def remote(path: str) -> str:
 
 def write_script(content: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
     body = {k: content.get(k) for k in ("title", "slides", "sources")}
-    prompt = SCRIPT_PROMPT.format(content=json.dumps(body, ensure_ascii=False)[:12000], thumb_rule=thumb.THUMB_RULE)
+    prompt = SCRIPT_PROMPT.format(content=json.dumps(body, ensure_ascii=False)[:12000], thumb_rule=thumb.THUMB_RULE, en_rule=EN_RULE)
     last: list[str] = []
     for attempt in range(2):
         data = parse_json(call_claude(prompt, cfg))
@@ -276,7 +277,8 @@ def finish(pl: Any, job: dict[str, Any]) -> Any:
         compose.video_cover(video, min(9.5, tts.duration(video) / 3), cover)
     if job.get("thumb"):  # 0초 썸네일은 큰 글씨로 직접 (포스터는 흐린 배경으로)
         try:
-            thumb.render(job["thumb"], cover, bg=cover, label=job.get("title"))
+            thumb.render(job["thumb"], cover, bg=cover, label=job.get("title"),
+                         hero=poster if poster and poster.exists() else None)  # 위쪽에 영상 장면
         except Exception:  # noqa: BLE001
             log.exception("썸네일 그리기 실패 — 포스터 그대로")
     content = json.loads((Path(job["local"]) / "content.json").read_text(encoding="utf-8"))

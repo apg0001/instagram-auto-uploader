@@ -17,7 +17,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 
 from . import bgm, themes, tts, typecast
-from .caption import MAX_HASHTAGS, CaptionError, call_claude, count_hashtags, parse_json
+from .caption import EN_RULE, MAX_HASHTAGS, CaptionError, call_claude, count_hashtags, parse_json
 from .compose import band, chip, font, text_block
 from .sources.github_trending import Repo, change, insight
 
@@ -50,6 +50,7 @@ SCRIPT_PROMPT = """너는 개발자 인스타그램 작가다. 이번 주 GitHub
 - caption_carousel: 캐러셀 캡션. 첫 줄 검색 키워드 훅 → 레포 다섯 개를 한 줄씩(이름 — 한 줄 설명) → "집계: GitHub Trending 주간, 이번 주 별 증가순"
   → "저장해 두고 하나씩 써 보세요" 같은 한 줄 → 해시태그 딱 5개(검색 키워드는 본문 문장에).
 - 두 캡션 모두 투자 권유·과장 금지, 이모지 3개 이하. 레포 목록은 exclude 가 아닌 것 중 위에서 다섯 개 순서 그대로.
+- 두 캡션 모두 {en_rule}
 
 # 출력 (JSON 하나만)
 {{"repos": [{{"name": "owner/repo", "exclude": false, "reason": "", "desc": "...", "who": "...", "install": "...",
@@ -80,7 +81,7 @@ def write_script(cands: list[Repo], readmes: dict[str, str], cfg: dict[str, Any]
     for r in cands:
         lines.append(f"- {r.name} | 언어 {r.language or '-'} | 설명: {r.description or '(없음)'}\n  README 앞부분: "
                      + " ".join(readmes.get(r.name, "").split())[:900])
-    data = parse_json(call_claude(SCRIPT_PROMPT.format(cands="\n".join(lines)), cfg))
+    data = parse_json(call_claude(SCRIPT_PROMPT.format(cands="\n".join(lines), en_rule=EN_RULE), cfg))
     if not isinstance(data.get("repos"), list) or not data.get("caption_reel") or not data.get("caption_carousel"):
         raise CaptionError("원고에 repos 또는 캡션이 없음")
     return data

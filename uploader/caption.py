@@ -139,3 +139,8 @@ def generate(src: dict[str, Any], cfg: dict[str, Any], kind: str, scene: str, sl
             return caption
         prompt += "\n\n# 직전 결과의 문제 (고쳐서 다시)\n- " + "\n- ".join(last)
     raise CaptionError("캡션 검증 실패: " + ", ".join(last))
+
+
+# 영어 요약 — 해외 검색·추천용. 해시태그 줄 바로 위에 짧게 (한국어 본문 번역 아님).
+EN_RULE = ("해시태그 줄 바로 위에 '🌏 '로 시작하는 영어 요약 1~2문장(200자 이내, 핵심과 도구 이름 위주)을 한 줄 넣는다. "
+           "단 공감·유머·말장난 원고, 한국 증시 내용이면 넣지 않는다.")
