@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from . import compose, thumb, tts, typecast
-from .caption import EN_RULE, call_claude, parse_json
+from .caption import EN_RULE, call_claude, parse_json, trim_hashtags
 from .github_reel import validate_caption
 
 log = logging.getLogger("uploader")
@@ -30,6 +30,7 @@ TASK = "lemo-film"            # 윈도우 작업 스케줄러 이름
 ROOT = r"C:\Users\USER\films"
 MAX_HOURS = 3.0               # 이보다 오래 걸리면 포기
 DEADLINE_HOURS = 2.0          # 게시 이만큼 전까지 안 끝나면 slide_reel로 대신
+RETRY_WAIT = 30               # 윈도우 전송 재시도 전 기다림(초)
 
 SCRIPT_PROMPT = """너는 한국어 테크 인스타그램 릴스 작가다. 아래 카드뉴스와 같은 내용을 35~45초 모션 그래픽 영상으로 만든다.
 너는 내레이션 대본과 캡션만 쓴다 (화면은 다른 사람이 대본에 맞춰 만든다).
@@ -123,7 +124,8 @@ def write_script(content: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]
         lines = [{"text": str(x.get("text", "")).strip(), "say": str(x.get("say") or x.get("text", "")).strip()}
                  for x in data.get("lines") or [] if isinstance(x, dict)]
         lines = [x for x in lines if x["text"]]
-        last = validate_caption(str(data.get("caption", "")))
+        data["caption"] = trim_hashtags(str(data.get("caption", "")))
+        last = validate_caption(data["caption"])
         if not 5 <= len(lines) <= 10:
             last.append(f"lines가 {len(lines)}줄 (7~9줄)")
         tp = thumb.problems(data.get("thumb"))  # 썸네일 글만 문제면 마지막엔 그냥 통과 (포스터를 씀)
@@ -191,10 +193,18 @@ def start(pl: Any, content: dict[str, Any], cards: list[Path], source: str, titl
     sums = record_voice(script["lines"], film, pl.cfg.raw.get("whatif", {}).get("voice", typecast.DEFAULT_VOICE))
     (local / "prompt.txt").write_text(film_prompt(content, len(script["lines"])), encoding="utf-8")
     (local / "content.json").write_text(json.dumps(content, ensure_ascii=False), encoding="utf-8")
-    ssh(f"New-Item -ItemType Directory -Force '{ROOT}\\{name}\\film\\voice' | Out-Null")
-    scp([str(local / "prompt.txt")], remote(f"{name}/"))
-    scp([str(film / "lines.json")], remote(f"{name}/film/"))
-    scp([str(p) for p in sorted((film / "voice").glob("*.wav"))], remote(f"{name}/film/voice/"))
+    for attempt in range(2):  # 윈도우가 잠깐 안 받으면 한 번 더 (12/23 SSH 시간 초과)
+        try:
+            ssh(f"New-Item -ItemType Directory -Force '{ROOT}\\{name}\\film\\voice' | Out-Null")
+            scp([str(local / "prompt.txt")], remote(f"{name}/"))
+            scp([str(film / "lines.json")], remote(f"{name}/film/"))
+            scp([str(p) for p in sorted((film / "voice").glob("*.wav"))], remote(f"{name}/film/voice/"))
+            break
+        except (FilmError, subprocess.SubprocessError) as e:
+            if attempt:
+                raise
+            log.warning("윈도우 전송 실패, 30초 뒤 다시: %s", e)
+            time.sleep(RETRY_WAIT)
     job = {"name": name, "local": str(local), "source": source, "title": title, "theme": theme, "reel_at": reel_at,
            "caption": script["caption"], "thumb": script.get("thumb"), "cards": [str(c) for c in cards], "voice": sums, "state": "queued",
            "created": time.time()}
@@ -309,6 +319,11 @@ def fallback(pl: Any, job: dict[str, Any], why: str) -> None:
         pl.record_failure(f"{job['source']}:reel", e)
 
 
+def can_retry(job: dict[str, Any], now: float) -> bool:
+    """아직 다시 안 해 봤고, 다시 만들어도 마감(게시 DEADLINE_HOURS 전) 전에 끝날 시간이 있나."""
+    return not job.get("tries") and now + MAX_HOURS * 3600 < job["reel_at"] - DEADLINE_HOURS * 3600
+
+
 def poll(pl: Any) -> None:
     """진행 중인 작업 확인 (한 번에 하나씩). 끝난 건 초안으로, 늦거나 실패한 건 카드 릴스로."""
     jobs = load(pl)
@@ -332,6 +347,11 @@ def poll(pl: Any) -> None:
                     continue
                 if st == "running":
                     ssh(f"Stop-ScheduledTask {TASK}")
+                elif can_retry(job, now):  # 제작 실패: 시간이 남으면 한 번 다시
+                    log.warning("영상 제작 실패 → 한 번 더 %s", job["name"])
+                    job.update(state="queued", tries=job.get("tries", 0) + 1)
+                    keep.append(job)
+                    continue
                 fallback(pl, job, "시간 초과" if st == "running" else "제작 실패 (final.mp4 없음)")
                 continue
             if late:
