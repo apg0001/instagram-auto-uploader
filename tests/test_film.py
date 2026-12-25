@@ -66,9 +66,14 @@ def test_poll_keeps_running_job(tmp_path, monkeypatch):
 def test_poll_falls_back_when_failed_or_late(tmp_path, monkeypatch):
     pl, calls = fake_pl(tmp_path)
     monkeypatch.setattr(film, "ssh", lambda *a, **k: "")
+    monkeypatch.setattr(film, "launch", lambda j: None)
     film.save(pl, [job(tmp_path)])
     monkeypatch.setattr(film, "check", lambda j: "failed")
-    film.poll(pl)
+    film.poll(pl)  # 시간이 넉넉하면 한 번 다시 만든다
+    (again,) = film.load(pl)
+    assert again["state"] == "queued" and again["tries"] == 1 and not calls["reel"]
+    film.save(pl, [{**again, "state": "running"}])
+    film.poll(pl)  # 두 번째 실패는 카드 릴스로
     assert film.load(pl) == [] and len(calls["reel"]) == 1 and calls["fail"][0][0] == "plan-x:film"
 
     film.save(pl, [job(tmp_path, reel_at=time.time() + 3600)])  # 게시 1시간 전인데 아직 제작 중
@@ -108,3 +113,17 @@ def test_run_ps1_passes_prompt_on_stdin():
     # 인자로 넘기면 PowerShell 5가 큰따옴표를 이스케이프하지 않아 인자가 쪼개진다
     assert "-p $prompt" not in film.RUN_PS1
     assert "$prompt | &" in film.RUN_PS1 and "UTF8Encoding" in film.RUN_PS1
+
+
+def test_poll_no_retry_when_deadline_near(tmp_path, monkeypatch):
+    pl, calls = fake_pl(tmp_path)
+    film.save(pl, [job(tmp_path, reel_at=time.time() + 4 * 3600)])  # 다시 만들면 마감(2시간 전)을 넘김
+    monkeypatch.setattr(film, "check", lambda j: "failed")
+    film.poll(pl)
+    assert film.load(pl) == [] and len(calls["reel"]) == 1
+
+
+def test_write_script_trims_extra_hashtags(monkeypatch):
+    reply = {"lines": [{"text": f"줄 {i}"} for i in range(8)], "caption": "훅\n#a #b #c #d #e #f #g"}
+    monkeypatch.setattr(film, "call_claude", lambda prompt, cfg: json.dumps(reply))
+    assert film.write_script({"title": "t", "slides": []}, {})["caption"] == "훅\n#a #b #c #d #e"

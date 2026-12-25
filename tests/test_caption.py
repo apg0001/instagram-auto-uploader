@@ -52,3 +52,9 @@ def test_prompt_contains_rules_and_link():
     prompt = build_prompt(SRC, "REELS", "3-10 리뷰어 2의 습격", ["영상"], ["예전 캡션"])
     assert URL in prompt and "3-10" in prompt and "예전 캡션" in prompt
     assert "레포" in prompt  # 금지 규칙이 들어 있다
+
+
+def test_trim_hashtags_keeps_first_five():
+    from uploader.caption import trim_hashtags
+    assert trim_hashtags("본문 C# 이야기\n#a #b #c #d #e #f") == "본문 C# 이야기\n#a #b #c #d #e"
+    assert trim_hashtags("그대로  둠 #a #b") == "그대로  둠 #a #b"
