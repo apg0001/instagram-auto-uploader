@@ -16,6 +16,19 @@ def count_hashtags(text: str) -> int:
     """'#태그' 개수. 'C#'이나 문장 속 '#' 하나는 세지 않는다."""
     return len(HASHTAG.findall(text))
 
+
+def trim_hashtags(text: str, n: int = MAX_HASHTAGS) -> str:
+    """해시태그가 n개를 넘으면 앞 n개만 남긴다 (넘친 태그 때문에 원고 전체를 버리지 않게)."""
+    seen = 0
+
+    def keep(m: re.Match[str]) -> str:
+        nonlocal seen
+        seen += 1
+        return m.group(0) if seen <= n else ""
+
+    out = HASHTAG.sub(keep, text)
+    return re.sub(r"[ \t]{2,}", " ", out).rstrip() if seen > n else text
+
 # 게시물에 레포·소스코드 이야기를 넣지 않는다 (게임만 소개).
 BANNED = [
     re.compile(r"github\.com", re.I),
