@@ -1,4 +1,4 @@
-playwright>=1.50
+playwright==1.66.1  # 바꾸면 `python -m playwright install chromium` 도 같이 (브라우저 빌드가 버전마다 다름)
 requests>=2.32
 pillow>=11
 pyyaml>=6
