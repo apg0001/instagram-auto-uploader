@@ -132,9 +132,12 @@ class Pipeline:
         res = github_reel.build(repos, prev, readmes, metas, day, work / "out", self.cfg.caption,
                                 voice_name=src.get("voice", "ko-KR-SunHiNeural"), rate=src.get("rate", "+15%"))
         meta = {"check": "none", "slides": res.desc, "topic_theme": "tech"}
-        reel_at = scheduled_at + float(src.get("reel_offset_hours", 8)) * 3600 if scheduled_at else None
+        carousel = src.get("carousel", True)  # false 면 릴스만 (캐러셀은 증시 전용, 2026-12-27 결정)
+        reel_at = scheduled_at + float(src.get("reel_offset_hours", 8)) * 3600 if scheduled_at and carousel else scheduled_at
         reel = self._finalize(pid, "tech-github", "REELS", f"[깃허브 Top 5 · 릴스] {day:%m/%d}", res.reel_caption,
                               [res.reel], ["video"], res.cover, meta, reel_at)
+        if not carousel:
+            return reel
         cid = pid.replace("-reels", "-carousel")
         (self.cfg.data_dir / "posts" / cid).mkdir(parents=True, exist_ok=True)
         self._finalize(cid, "tech-github", "CAROUSEL", f"[깃허브 Top 5 · 캐러셀] {day:%m/%d}", res.carousel_caption,
