@@ -211,6 +211,8 @@ Claude가 낸 아이디어 두 개를 🧭 시리즈 기획에 **검토 대기**
 
 ## 🚀 설치
 
+> 🧭 **처음부터 똑같이 만들려면** → [docs/setup.md](docs/setup.md): 필요한 계정 만들기부터 크론 등록까지 순서대로. 다 하고 나면 `python -m uploader doctor`로 점검.
+
 ```bash
 sudo apt install -y python3.12-venv ffmpeg fonts-noto-cjk libatomic1
 python3 -m venv .venv
@@ -283,6 +285,7 @@ python -m uploader cleanup
 python -m uploader followers 225          # 팔로워 수 적기 → 홈에 '🎯 릴스 선물까지 275명' (Make 모드라 API로 못 읽음)
 python -m uploader backup                 # 상태 DB 사본 → 윈도우 PC C:/Users/USER/backups/ig-uploader (비밀값 제외, 14일 보관)
 python -m uploader refresh-token
+python -m uploader doctor                 # 설치 점검: 빠진 키·브라우저·폰트·노션·크론 (비밀 값은 출력 안 함)
 ```
 
 > 💬 **대화로 요청하기** — Claude Code에 "이거 조사해서 올려 줘"라고 하면 조사·카드 제작 후 `post`로 노션 초안을 만들어 둡니다. 승인은 똑같이 노션에서.
