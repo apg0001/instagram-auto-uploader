@@ -225,11 +225,18 @@ def run(pl: Pipeline, now: datetime | None = None) -> str:
     today = now.strftime("%Y-%m-%d")
     if any(c.get("day") == today for c in covered):
         return f"오늘 속보는 이미 냈음 — 후보로만: {it['title']}"
+    opts = getattr(pl.cfg, "raw", {}).get("news") or {}
+    cap = int(opts.get("max_per_week", 0) or 0)
+    week = (now - timedelta(days=6)).strftime("%Y-%m-%d")
+    if cap and sum(c.get("day", "") >= week for c in covered) >= cap:
+        return f"이번 주 속보 {cap}개 다 냄 — 후보로만: {it['title']}"
+    reel = as_reel(pl)
+    if not reel and opts.get("reel", True):
+        return f"타입캐스트 80% 넘음 — 속보는 후보로만: {it['title']}"
     topic = str(b.get("topic") or it["title"])
     covered.append({"day": today, "topic": topic, "link": it["link"], "score": score})
     pl.db.kv_set("news_breaking", json.dumps(covered[-40:], ensure_ascii=False))
     log.info("속보 감지 (%d점): %s — %s", score, topic, it["link"])
-    reel = as_reel(pl)
     at = slot(pl, now, REEL_LEAD_MIN if reel else 25)
     post = pl.generate_topic(BRIEF.format(topic=topic, link=it["link"]), source=SOURCE, topic_theme="tech",
                              title=SERIES_TITLE, scheduled_at=at, reel_only=reel)
@@ -242,7 +249,8 @@ REEL_LEAD_MIN = 180  # 영상 30~60분 + 게시 2시간 전 마감(film.DEADLINE
 
 
 def as_reel(pl: Pipeline) -> bool:
-    """속보는 릴스로 (config news.reel, 기본 켜짐). 타입캐스트 사용량이 80%를 넘었으면 캐러셀로 한도를 아낀다."""
+    """속보는 릴스로 (config news.reel, 기본 켜짐). 타입캐스트 사용량이 80%를 넘었으면 False → 속보를 내지 않고 후보로만
+    (캐러셀은 증시 전용이라 카드로 대신하지 않는다). news.reel: false 면 예전처럼 캐러셀."""
     if not (getattr(pl.cfg, "raw", {}).get("news") or {}).get("reel", True):
         return False
     from . import workspace

@@ -99,6 +99,24 @@ def test_slot_night_goes_to_morning():
     assert newswatch.slot(pl, datetime(2026, 11, 24, 14, 0, tzinfo=KST)) is None
 
 
+def test_news_weekly_cap_and_typecast_skip(monkeypatch):
+    from uploader import typecast
+    monkeypatch.setattr(typecast, "usage", lambda: (1000, 15000))
+    pl = FakePL()
+    pl.cfg = type("C", (), {"caption": {}, "raw": {"news": {"max_per_week": 2}}})
+    pl.db.kv["news_seen"] = json.dumps(["old"])
+    pl.db.kv["news_breaking"] = json.dumps([{"day": "2026-11-20", "topic": "a"}, {"day": "2026-11-22", "topic": "b"}])
+    now = datetime(2026, 11, 24, 10, 0, tzinfo=KST)
+    monkeypatch.setattr(newswatch, "collect", lambda t: [item(5, "큰 소식")])
+    monkeypatch.setattr(newswatch, "judge", lambda items, covered, cfg: {"scores": {1: 10}, "breaking": {"n": 1, "topic": "큰 소식"}})
+    assert "이번 주 속보 2개 다 냄" in newswatch.run(pl, now) and not pl.made
+
+    pl.db.kv["news_seen"] = json.dumps(["old"])
+    pl.db.kv["news_breaking"] = json.dumps([{"day": "2026-11-15", "topic": "a"}])  # 일주일 지난 건 안 셈
+    monkeypatch.setattr(typecast, "usage", lambda: (12500, 15000))  # 80% 넘음 → 캐러셀로 대신하지 않고 후보로만
+    assert "타입캐스트 80%" in newswatch.run(pl, now) and not pl.made
+
+
 def test_news_falls_back_to_carousel_when_typecast_nearly_used(monkeypatch):
     from uploader import typecast
     monkeypatch.setattr(typecast, "usage", lambda: (12500, 15000))
