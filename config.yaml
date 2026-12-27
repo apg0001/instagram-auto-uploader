@@ -4,9 +4,11 @@
 timezone: Asia/Seoul
 data_dir: data            # 생성물·SQLite 상태가 쌓이는 곳
 
+# ★ 포크해서 쓴다면: 아래 media 두 줄, film.enabled, sources(랩워즈·Agent Office는 이 계정 전용) 를 바꾼다.
+#   docs/setup.md 참고. 다 바꿨으면 `python -m uploader doctor` 로 점검.
 media:
-  repo_dir: media-repo                       # apg0001/ig-media 로컬 클론
-  pages_base: https://apg0001.github.io/ig-media
+  repo_dir: media-repo                       # 미디어용 공개 레포의 로컬 클론 (★ 자기 레포)
+  pages_base: https://apg0001.github.io/ig-media   # ★ https://<내 GitHub 아이디>.github.io/<레포 이름>
   retention_days: 7                          # 게시(또는 반려) 후 며칠 뒤 삭제할지
   pages_wait_seconds: 600                    # 푸시 후 Pages 반영을 기다리는 최대 시간
 

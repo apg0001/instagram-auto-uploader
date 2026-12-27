@@ -51,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     cc.add_argument("-n", type=int, default=8)
     sub.add_parser("news", help="AI·테크 속보 감시: 큰 소식은 바로 속보 캐러셀, 나머지는 브리핑 후보로")
     sub.add_parser("engagement", help="최근 게시물 좋아요·댓글 수를 노션에, 댓글 속 아이디어를 아이디어 수신함에")
+    sub.add_parser("doctor", help="설치 점검: 빠진 키·브라우저·폰트·노션·크론을 ✅/⚠️/❌로 (비밀 값은 출력 안 함)")
     n = sub.add_parser("notion-setup", help="노션 페이지 아래에 게시물 DB 생성")
     n.add_argument("parent", help="통합을 연결한 노션 페이지 URL 또는 id")
     args = ap.parse_args(argv)
@@ -58,6 +59,11 @@ def main(argv: list[str] | None = None) -> int:
     cfg = config.load()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
                         handlers=[logging.StreamHandler(), logging.FileHandler(cfg.data_dir / "uploader.log")])
+
+    if args.cmd == "doctor":  # 잠금 없이 (다른 작업이 돌고 있어도 점검은 된다)
+        from . import doctor
+        from .db import DB
+        return doctor.run(cfg, DB(cfg.data_dir / "state.db"))
 
     # 동시 실행 방지 (cron에서 sync가 겹치거나 generate와 겹치지 않게)
     # sync는 바로 포기(1분 뒤 다시 돈다), plan은 같은 분에 시작한 sync가 끝나길 최대 50초 기다린다.
