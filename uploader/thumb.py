@@ -177,6 +177,20 @@ def _season(im: Image.Image, name: str) -> Image.Image:
 HERO = (70, 250, 1010, 880)   # 결과 화면 자리 (위쪽, 그리드 3:4 안)
 
 
+def _content_top(src: Image.Image) -> int:
+    """배경이 아닌 것(글·그림)이 처음 나오는 줄. 줄 안에서 색이 크게 달라지는 곳을 찾는다
+    (세로 그라데이션 배경은 한 줄 안에서는 고르니 걸리지 않음). 못 찾으면 0."""
+    g = src.convert("L")
+    small = g.resize((g.width // 4, g.height // 4))
+    px = small.load()
+    for y in range(small.height):
+        row = sorted(px[x, y] for x in range(small.width))
+        med = row[len(row) // 2]
+        if sum(1 for v in row if abs(v - med) > 48) >= 3:
+            return y * 4
+    return 0
+
+
 def _hero(im: Image.Image, hero: Path) -> None:
     """결과 화면(영상 포스터·카드·스크린샷)을 위쪽에 선명하게 둥근 모서리로."""
     x0, y0, x1, y1 = HERO
@@ -184,7 +198,8 @@ def _hero(im: Image.Image, hero: Path) -> None:
     src = Image.open(hero).convert("RGB")
     scale = max(w / src.width, h / src.height)
     src = src.resize((round(src.width * scale), round(src.height * scale)))
-    left, top = (src.width - w) // 2, max(0, (src.height - h) // 3)  # 위쪽(제목·핵심)이 보이게
+    # 포스터는 제목이 위에 있다: 글·그림이 시작되는 줄 바로 위부터 잘라야 첫 줄이 안 잘린다
+    left, top = (src.width - w) // 2, max(0, min(src.height - h, _content_top(src) - 36))
     src = src.crop((left, top, left + w, top + h))
     mask = Image.new("L", (w, h), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, w, h), radius=36, fill=255)
