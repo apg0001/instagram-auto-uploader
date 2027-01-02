@@ -42,3 +42,17 @@ def test_render_hero_quote_season(tmp_path):
     im = Image.open(out).convert("RGB")
     assert im.size == (1080, 1920)
     assert im.getpixel((540, 560))[0] > 150  # 위쪽 결과 화면(빨강)이 선명하게
+
+
+def test_hero_keeps_poster_title(tmp_path):
+    """포스터 맨 위 제목이 결과 화면 안에 온전히 들어온다 (예전엔 1/3 지점부터 잘라 첫 줄이 잘림)."""
+    from PIL import ImageDraw
+    poster = Image.new("RGB", (1080, 1920), (20, 20, 30))
+    ImageDraw.Draw(poster).rectangle((200, 120, 880, 220), fill=(255, 255, 255))  # 첫 줄 제목
+    poster.save(tmp_path / "p.jpg")
+    assert 100 <= thumb._content_top(Image.open(tmp_path / "p.jpg").convert("RGB")) <= 124
+    out = thumb.render({"lines": ["새해 첫날", "딱 하나만"]}, tmp_path / "t.jpg", hero=tmp_path / "p.jpg")
+    im = Image.open(out).convert("RGB")
+    x0, y0, _, _ = thumb.HERO
+    # 제목(흰 띠)은 결과 화면 위쪽 안에 보인다
+    assert any(im.getpixel((540, y))[0] > 200 for y in range(y0 + 10, y0 + 160))
