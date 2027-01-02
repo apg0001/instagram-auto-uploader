@@ -51,8 +51,8 @@ def test_hero_keeps_poster_title(tmp_path):
     ImageDraw.Draw(poster).rectangle((200, 120, 880, 220), fill=(255, 255, 255))  # 첫 줄 제목
     poster.save(tmp_path / "p.jpg")
     assert 100 <= thumb._content_top(Image.open(tmp_path / "p.jpg").convert("RGB")) <= 124
-    out = thumb.render({"lines": ["새해 첫날", "딱 하나만"]}, tmp_path / "t.jpg", hero=tmp_path / "p.jpg")
-    im = Image.open(out).convert("RGB")
+    im = Image.new("RGB", (1080, 1920))
+    thumb._hero(im, tmp_path / "p.jpg")  # 글꼴 없이 결과 화면만 (CI 에도 돎)
     x0, y0, _, _ = thumb.HERO
     # 제목(흰 띠)은 결과 화면 위쪽 안에 보인다
     assert any(im.getpixel((540, y))[0] > 200 for y in range(y0 + 10, y0 + 160))
